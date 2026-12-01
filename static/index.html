@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LyricSync Studio — 로컬 MP4 음악 가사 싱크 & 하단 자막 합성</title>
+  <meta
+    name="description"
+    content="MP4 음악 영상에 보컬 분리 및 AI 음성 정렬(완전 자동 인식 & 가사 강제 정렬)로 싱크를 맞추고 깔끔한 하단 자막을 입혀주는 로컬 스튜디오."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="studio-header">
+    <div class="brand-group">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <rect x="2" y="10" width="3" height="8" rx="1.2" fill="currentColor" />
+          <rect x="7.5" y="5" width="3" height="14" rx="1.2" fill="currentColor" />
+          <rect x="13" y="8" width="3" height="10" rx="1.2" fill="currentColor" />
+          <rect x="18.5" y="4" width="3" height="16" rx="1.2" fill="currentColor" />
+        </svg>
+      </div>
+      <div class="brand-copy">
+        <h1>LyricSync Studio</h1>
+        <span class="brand-sub">로컬 MP4 가사 싱크 &amp; 하단 자막 마스터링</span>
+      </div>
+    </div>
+
+    <div class="header-meta">
+      <div class="hw-telemetry" id="hwTelemetry" title="감지된 로컬 연산 장치">
+        <span class="status-dot" id="hwDot"></span>
+        <span id="hwLabel">하드웨어 감지 중...</span>
+      </div>
+      <button type="button" class="btn-ghost btn-sm" id="btnShortcuts" title="키보드 단축키 보기">
+        단축키
+      </button>
+      <button type="button" class="btn-ghost btn-sm" id="btnResetProject" title="새 영상 불러오기">
+        새 작업
+      </button>
+    </div>
+  </header>
+
+  <main class="studio-workspace">
+    <!-- Left Column: Video Monitor + Cue Sheet -->
+    <section class="stage-column" aria-label="영상 미리보기 및 자막 타임라인">
+      <!-- Video Stage -->
+      <div class="monitor-shell">
+        <div class="monitor-viewport" id="monitorViewport">
+          <!-- Dropzone Empty State -->
+          <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="MP4 음악 영상 파일 업로드">
+            <input
+              type="file"
+              id="videoFileInput"
+              accept="video/mp4,video/quicktime,video/x-matroska,video/webm,.mp4,.mov,.mkv,.webm"
+              hidden
+            />
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                <polyline points="8 8 12 4 16 8" />
+                <line x1="12" y1="4" x2="12" y2="15" />
+              </svg>
+            </div>
+            <p class="dropzone-title">MP4 음악 영상을 끌어다 놓거나 선택하세요</p>
+            <p class="dropzone-desc">
+              완전 로컬 처리 · 외부 전송 없음 · 무손실 오디오 패스스루(<code>-c:a copy</code>)
+            </p>
+            <button type="button" class="btn-primary" id="btnPickVideo">영상 파일 선택</button>
+            <p class="dropzone-formats">지원 형식: MP4, MOV, MKV, WEBM</p>
+          </div>
+
+          <!-- Active Video Player + Live Subtitle Overlay -->
+          <div class="player-frame hidden" id="playerFrame">
+            <video id="videoPlayer" controls playsinline preload="metadata"></video>
+            <div class="subtitle-stage" id="subtitleStage" aria-live="polite">
+              <div class="subtitle-overlay" id="subtitleOverlay"></div>
+            </div>
+            <div class="preview-mode-tag hidden" id="renderedPreviewBadge">
+              렌더링 완료 영상 미리보기
+              <button type="button" id="btnBackToEditPreview">편집 모드로</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Transport & Telemetry Strip -->
+        <div class="transport-bar" id="transportBar">
+          <div class="video-meta-info" id="videoMetaInfo">
+            <span class="meta-filename" id="metaFilename">영상 미선택</span>
+            <span class="meta-specs" id="metaSpecs">—</span>
+          </div>
+
+          <div class="transport-controls">
+            <div class="timecode-readout" id="playheadTimecode" aria-label="현재 재생 시간">00:00.00</div>
+            <div class="nudge-group" role="group" aria-label="전체 가사 싱크 일괄 이동">
+              <span class="nudge-label">전체 싱크</span>
+              <button type="button" class="btn-chip" data-nudge="-0.25" title="모든 자막을 0.25초 빠르게">-0.25s</button>
+              <button type="button" class="btn-chip" data-nudge="-0.05" title="모든 자막을 0.05초 빠르게">-0.05s</button>
+              <button type="button" class="btn-chip" data-nudge="0.05" title="모든 자막을 0.05초 느리게">+0.05s</button>
+              <button type="button" class="btn-chip" data-nudge="0.25" title="모든 자막을 0.25초 느리게">+0.25s</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cue Timeline Editor -->
+      <section class="cues-panel" aria-label="가사 타임라인 편집기">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2>자막 타임라인</h2>
+            <span class="count-tag" id="cueCountBadge">0줄</span>
+          </div>
+          <div class="panel-actions">
+            <label class="inline-toggle" title="재생 중인 자막 줄로 자동 스크롤">
+              <input type="checkbox" id="chkAutoScroll" checked />
+              <span>자동 추적</span>
+            </label>
+            <button type="button" class="btn-secondary btn-sm" id="btnAddCue">+ 줄 추가</button>
+            <button type="button" class="btn-ghost btn-sm" id="btnExportSrt" disabled>SRT</button>
+            <button type="button" class="btn-ghost btn-sm" id="btnExportAss" disabled>ASS</button>
+            <button type="button" class="btn-ghost btn-sm" id="btnExportLrc" disabled>LRC</button>
+          </div>
+        </div>
+
+        <div class="cue-table-head" aria-hidden="true">
+          <span>#</span>
+          <span>시작</span>
+          <span>종료</span>
+          <span>하단 자막 텍스트</span>
+          <span>도구</span>
+        </div>
+
+        <div class="cue-list" id="cueList">
+          <div class="cue-empty" id="cueEmpty">
+            <p>아직 생성된 가사 타임라인이 없습니다.</p>
+            <span>영상을 올린 뒤 우측에서 <strong>가사 싱크 분석</strong>을 실행하거나, 직접 <strong>+ 줄 추가</strong>로 시작하세요.</span>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- Right Column: Controls Inspector -->
+    <aside class="inspector-column" aria-label="싱크 엔진 및 자막 스타일 설정">
+      <div class="inspector-tabs" role="tablist" aria-label="작업 단계">
+        <button
+          type="button"
+          class="tab-btn active"
+          id="tabBtnSync"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panelSync"
+        >
+          1. 가사 싱크 분석
+        </button>
+        <button
+          type="button"
+          class="tab-btn"
+          id="tabBtnStyle"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panelStyle"
+        >
+          2. 하단 자막 &amp; 출력
+        </button>
+      </div>
+
+      <!-- TAB 1: SYNC ENGINE -->
+      <div class="inspector-body" id="panelSync" role="tabpanel" aria-labelledby="tabBtnSync">
+        <div class="control-block">
+          <label class="field-label">싱크 방식</label>
+          <div class="segmented-control" role="radiogroup" aria-label="싱크 모드 선택">
+            <button type="button" class="seg-btn active" id="btnModeAuto" data-mode="auto" aria-checked="true">
+              <strong>완전 자동 인식</strong>
+              <span>MP4만 입력 · Faster-Whisper</span>
+            </button>
+            <button type="button" class="seg-btn" id="btnModeAlign" data-mode="align" aria-checked="false">
+              <strong>가사 정밀 정렬</strong>
+              <span>가사 입력 · Forced Align</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Lyrics Input (Shown in Align Mode) -->
+        <div class="control-block hidden" id="lyricsInputBlock">
+          <div class="field-label-row">
+            <label class="field-label" for="lyricsTextarea">정확한 가사 텍스트</label>
+            <div class="inline-actions">
+              <span class="line-counter" id="lyricsLineCounter">0줄</span>
+              <button type="button" class="btn-link" id="btnLoadLyricsFile">TXT/LRC 불러오기</button>
+              <input type="file" id="lyricsFileInput" accept=".txt,.lrc,text/plain" hidden />
+            </div>
+          </div>
+          <textarea
+            id="lyricsTextarea"
+            class="lyrics-textarea"
+            rows="8"
+            placeholder="가사를 한 줄에 한 소절씩 붙여넣으세요.&#10;줄바꿈 그대로 하단 자막 단위가 유지됩니다.&#10;&#10;예시)&#10;어둠이 내려앉은 밤거리 위로&#10;네가 남긴 멜로디가 흐르고"
+          ></textarea>
+          <div class="lyrics-options-row">
+            <label class="check-row">
+              <input type="checkbox" id="chkStripTags" checked />
+              <span><code>[Verse]</code> <code>[Chorus]</code> 섹션 태그 자동 제외</span>
+            </label>
+            <button type="button" class="btn-link hidden" id="btnImportLrcDirect">LRC 시간 그대로 적용</button>
+          </div>
+        </div>
+
+        <!-- Model & Pipeline Options -->
+        <div class="control-block">
+          <label class="field-label">AI 엔진 설정</label>
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="selectModel">Whisper 모델</label>
+              <select id="selectModel">
+                <option value="tiny">tiny (초고속 · 테스트용)</option>
+                <option value="base">base (빠름)</option>
+                <option value="small" selected>small (CPU 권장 · 균형)</option>
+                <option value="medium">medium (고정확도)</option>
+                <option value="large-v3-turbo">large-v3-turbo (GPU 추천 · 최고속 고성능)</option>
+                <option value="large-v3">large-v3 (최고 정확도 · GPU 8GB+)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="selectLanguage">노래 언어</label>
+              <select id="selectLanguage">
+                <option value="auto">자동 감지</option>
+                <option value="ko" selected>한국어 (ko)</option>
+                <option value="en">영어 (en)</option>
+                <option value="ja">일본어 (ja)</option>
+                <option value="zh">중국어 (zh)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="switch-list">
+            <label class="switch-row" for="chkVocalSep">
+              <div class="switch-copy">
+                <strong>보컬 분리 전처리 (Hybrid Demucs)</strong>
+                <span>반주·드럼을 제거한 보컬로 인식해 음악 싱크 정확도를 대폭 향상</span>
+              </div>
+              <input type="checkbox" class="toggle-input" id="chkVocalSep" checked />
+            </label>
+
+            <label class="switch-row hidden" id="refineOptionRow" for="chkRefine">
+              <div class="switch-copy">
+                <strong>타이밍 정밀 보정 (Refine)</strong>
+                <span>음절 경계를 재탐색해 싱크를 더욱 촘촘하게 맞춤 (처리 시간 증가)</span>
+              </div>
+              <input type="checkbox" class="toggle-input" id="chkRefine" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Sync Run Button + Progress -->
+        <div class="action-block">
+          <button type="button" class="btn-primary btn-full" id="btnStartSync" disabled>
+            가사 싱크 분석 시작
+          </button>
+
+          <div class="progress-card hidden" id="syncProgressCard" aria-live="polite">
+            <div class="progress-head">
+              <span id="syncProgressMsg">준비 중...</span>
+              <span class="progress-pct" id="syncProgressPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="syncProgressFill"></div>
+            </div>
+            <div class="progress-foot">
+              <span id="syncStageDetail">작업 대기 중</span>
+              <span id="syncElapsed">0.0s</span>
+            </div>
+          </div>
+
+          <div class="notice-banner hidden" id="syncBanner" role="status"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: SUBTITLE STYLE & RENDER -->
+      <div class="inspector-body hidden" id="panelStyle" role="tabpanel" aria-labelledby="tabBtnStyle">
+        <div class="control-block">
+          <div class="field-label-row">
+            <label class="field-label">하단 자막 프리셋</label>
+          </div>
+          <div class="preset-row">
+            <button type="button" class="btn-chip active" data-preset="classic">표준 방송형</button>
+            <button type="button" class="btn-chip" data-preset="cinema">시네마 클린</button>
+            <button type="button" class="btn-chip" data-preset="box">반투명 박스</button>
+            <button type="button" class="btn-chip" data-preset="warm">웜 옐로우</button>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <label class="field-label">타이포그래피 &amp; 위치</label>
+          <div class="form-field">
+            <label for="selectFont">자막 폰트 (시스템 한글 폰트 자동 감지)</label>
+            <select id="selectFont"></select>
+          </div>
+
+          <div class="range-field">
+            <div class="range-head">
+              <label for="rangeFontSize">글자 크기 (1080p 기준)</label>
+              <span class="mono-val" id="valFontSize">54px</span>
+            </div>
+            <input type="range" id="rangeFontSize" min="30" max="88" step="2" value="54" />
+          </div>
+
+          <div class="range-field">
+            <div class="range-head">
+              <label for="rangeMarginV">하단 여백</label>
+              <span class="mono-val" id="valMarginV">64px</span>
+            </div>
+            <input type="range" id="rangeMarginV" min="20" max="180" step="4" value="64" />
+          </div>
+
+          <div class="range-field">
+            <div class="range-head">
+              <label for="rangeOutline">외곽선 두께</label>
+              <span class="mono-val" id="valOutline">3.0px</span>
+            </div>
+            <input type="range" id="rangeOutline" min="0" max="6" step="0.5" value="3.0" />
+          </div>
+
+          <div class="color-grid">
+            <label class="color-field" for="colorText">
+              <span>글자색</span>
+              <input type="color" id="colorText" value="#ffffff" />
+            </label>
+            <label class="color-field" for="colorOutline">
+              <span>외곽선색</span>
+              <input type="color" id="colorOutline" value="#0a0c10" />
+            </label>
+          </div>
+
+          <div class="switch-list compact">
+            <label class="switch-row" for="chkBold">
+              <div class="switch-copy">
+                <strong>굵은 글꼴 (Bold)</strong>
+              </div>
+              <input type="checkbox" class="toggle-input" id="chkBold" checked />
+            </label>
+
+            <label class="switch-row" for="chkBoxBg">
+              <div class="switch-copy">
+                <strong>반투명 검정 배경 박스</strong>
+                <span>밝은 영상 위에서도 높은 가독성 유지</span>
+              </div>
+              <input type="checkbox" class="toggle-input" id="chkBoxBg" />
+            </label>
+
+            <div class="range-field hidden" id="boxOpacityRow">
+              <div class="range-head">
+                <label for="rangeBoxOpacity">배경 박스 불투명도</label>
+                <span class="mono-val" id="valBoxOpacity">58%</span>
+              </div>
+              <input type="range" id="rangeBoxOpacity" min="0.2" max="0.95" step="0.05" value="0.58" />
+            </div>
+
+            <label class="switch-row" for="chkFade">
+              <div class="switch-copy">
+                <strong>부드러운 페이드 전환 (120ms)</strong>
+              </div>
+              <input type="checkbox" class="toggle-input" id="chkFade" checked />
+            </label>
+          </div>
+        </div>
+
+        <div class="control-block">
+          <label class="field-label">MP4 인코딩 설정</label>
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label for="selectQuality">화질 프리셋</label>
+              <select id="selectQuality">
+                <option value="high" selected>고화질 (CRF 18)</option>
+                <option value="balanced">균형 (CRF 20)</option>
+                <option value="fast">고속 (CRF 23)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="chkHwEncode">하드웨어 인코딩</label>
+              <label class="inline-switch-box">
+                <input type="checkbox" id="chkHwEncode" checked />
+                <span id="hwEncoderLabel">자동 (GPU 우선)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-block">
+          <button type="button" class="btn-accent btn-full" id="btnRenderVideo" disabled>
+            하단 자막 MP4 렌더링
+          </button>
+
+          <div class="progress-card hidden" id="renderProgressCard" aria-live="polite">
+            <div class="progress-head">
+              <span id="renderProgressMsg">인코딩 준비 중...</span>
+              <span class="progress-pct" id="renderProgressPct">0%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill success" id="renderProgressFill"></div>
+            </div>
+          </div>
+
+          <div class="download-box hidden" id="downloadBox">
+            <div class="download-summary">
+              <strong id="downloadTitle">렌더링 완료</strong>
+              <span id="downloadMeta"></span>
+            </div>
+            <div class="download-actions">
+              <a class="btn-primary btn-full" id="linkDownloadMp4" href="#" download>완성된 MP4 다운로드</a>
+              <button type="button" class="btn-secondary btn-full" id="btnPreviewRendered">완성 영상 바로 재생</button>
+            </div>
+          </div>
+
+          <div class="notice-banner hidden" id="renderBanner" role="status"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Keyboard Shortcuts Modal -->
+  <dialog class="studio-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
+    <div class="dialog-head">
+      <h2 id="shortcutsTitle">키보드 단축키</h2>
+      <button type="button" class="btn-ghost btn-sm" id="btnCloseShortcuts">닫기</button>
+    </div>
+    <ul class="shortcut-list">
+      <li><kbd>Space</kbd><span>영상 재생 / 일시정지 (입력창 밖에서)</span></li>
+      <li><kbd>←</kbd> / <kbd>→</kbd><span>2초 뒤로 / 앞으로 탐색</span></li>
+      <li><kbd>[</kbd><span>선택된 자막의 시작 시간을 현재 재생 위치로 설정</span></li>
+      <li><kbd>]</kbd><span>선택된 자막의 종료 시간을 현재 재생 위치로 설정</span></li>
+    </ul>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

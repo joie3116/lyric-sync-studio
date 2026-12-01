@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+workspace_jobs/
+.pytest_cache/
+*.mp4
+*.wav
+*.srt
+*.ass
+*.lrc
